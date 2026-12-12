@@ -160,7 +160,9 @@ impl SnowPass {
             snow_glitter: self.snow_glitter.srv_ptr(),
             snow_glitter_normals: self.snow_glitter_normals.srv_ptr(),
 
-            _pad3: [0; 2]
+            _pad3: [0; 2],
+
+            topdown_vp: top_vp
         })?;
 
         // snow pass
@@ -218,5 +220,7 @@ struct SnowPassProps {
     snow_glitter: u32,
     snow_glitter_normals: u32,
 
-    _pad3: [u32; 2]
+    _pad3: [u32; 2],
+
+    topdown_vp: Mat4
 }
