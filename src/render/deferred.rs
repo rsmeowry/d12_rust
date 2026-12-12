@@ -14,6 +14,7 @@ pub mod lighting;
 pub mod pbr_lighting;
 pub mod sky_velocity;
 pub mod transparent;
+pub mod snow_renderer;
 
 #[derive(Debug, Copy, Clone)]
 pub struct GBuffer {

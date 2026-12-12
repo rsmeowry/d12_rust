@@ -29,6 +29,7 @@ use glam::{Mat4, Quat, Vec3};
 use std::f32::consts::PI;
 use windows::Win32::Graphics::Direct3D12::{ID3D12Resource, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE};
 use crate::input::InputDevice;
+use crate::render::deferred::snow_renderer::SnowPass;
 use crate::render::deferred::transparent::TransparentPass;
 
 const MAX_PARTICLES: usize = 4096;
@@ -50,6 +51,8 @@ pub struct SponzaWithLights {
     fsr: Fsr2Pass,
     rt_shadows: Option<RtShadowsPass>,
     rt_gi_bakery: Option<RtGiBakeryPass>,
+
+    snow_pass: SnowPass,
 
     shadows: ShadowMap,
     culler: Culler,
@@ -140,6 +143,8 @@ impl Scene for SponzaWithLights {
         let gbuffer = renderer.build_gbuffer::<VertexPbr>("deferred/GPassPBR.hlsl", DrawTopology::TriangleList)?;
         let empty_pso = renderer.build_gpass::<VertexPbr>("deferred/GPassEmpty.hlsl", DrawTopology::TriangleList)?.0;
 
+        let snow_pass = SnowPass::new(renderer)?;
+
         let mut lighting = PbrLightingPass::new(renderer,
                                                 "assets/textures/sky/sponza/garden_sky.hdr",
                                                 "assets/textures/sky/sponza/garden_sky_irradiance.dds",
@@ -198,7 +203,8 @@ impl Scene for SponzaWithLights {
                 sun_target_y: 0.,
                 sun_target_z: 0.,
                 sun_radius: 15.0,
-            }
+            },
+            snow_pass
         })
     }
 
@@ -273,6 +279,8 @@ impl Scene for SponzaWithLights {
         let rs = renderer.rs();
         let pipelines = renderer.pipelines();
 
+        let draws_c = draws.clone();
+
         // scene draw pass
         let empty_pass_va = renderer.upload_cbuffer(&0u32)?;
         graph
@@ -294,12 +302,18 @@ impl Scene for SponzaWithLights {
                 }
                 Ok(())
             });
-        // sky velocity
-        self.sky_velocity.add_pass(&self.gbuffer, renderer, graph)?;
 
         let (mut all_objects, mut all_meshes) = self.sponza.to_objects_and_draws();
         all_objects.push(sphere_obj);
         all_meshes.push(&self.sphere);
+
+        // right after draw, add snow to our world!
+        let all_objects_va = renderer.upload_objects(&all_objects)?;
+        let snow_result = self.snow_pass.add_pass(self.gbuffer.albedo, renderer, &self.gbuffer, &all_meshes, all_objects_va, &self.blit, graph, opts)?;
+        self.blit.blit_to_tex(snow_result, self.gbuffer.albedo, renderer, graph)?;
+
+        // sky velocity
+        self.sky_velocity.add_pass(&self.gbuffer, renderer, graph)?;
 
         // rebaking gi if needed
         if self.should_rebake && has_rt {
