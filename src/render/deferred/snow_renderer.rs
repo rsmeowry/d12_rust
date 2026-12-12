@@ -110,7 +110,7 @@ impl SnowPass {
         let pipelines = rd.pipelines();
 
         // topmost projection
-        let top_proj_v = glam::camera::lh::view::look_to_mat4(Vec3::ZERO, -Vec3::Y, Vec3::Y);
+        let top_proj_v = glam::camera::lh::view::look_to_mat4(Vec3::ZERO, -Vec3::Y, Vec3::Z);
         let mut center = top_proj_v.transform_point3(Vec3::new(0., 50., 0.));
         let rad = 100.;
         let texel = 2. * rad / 2048.;

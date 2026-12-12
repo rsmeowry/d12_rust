@@ -74,7 +74,7 @@ SnowResult frag(float4 pos : SV_Position) {
 
     float topDepth = g_Tex2D[topDepth].Load(int3(((s.pos.xy / 100) / 2048), 0));
 
-    res.color = float4(1, 1, 0, 1);
+    res.color = float4(topDepth, 0, 0, 1);
 
     return res;
 }
