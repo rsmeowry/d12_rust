@@ -1,5 +1,7 @@
 ﻿#include "../lib/Core.hlsl"
 
+SamplerState PointClamp : register(s2);
+
 cbuffer SnowPass : register(b2) {
     uint sourceColor;
     uint worldNormals;
@@ -72,9 +74,12 @@ SnowResult frag(float4 pos : SV_Position) {
         return res;
     }
 
-    float topDepth = g_Tex2D[topDepth].Load(int3(((s.pos.xy / 100) / 2048), 0));
+    float td = g_Tex2D[topDepth].SampleLevel(PointClamp, float2(s.pos.xz / 100), 0).x;
 
-    res.color = float4(topDepth, 0, 0, 1);
+//    if(topDepth > (s.pos.y + 0.001))
+//        return res;
+
+    res.color = td == 0 ? float4(1, 0, 0, 1) : float4(1, 1, 0, 1);
 
     return res;
 }
