@@ -9,7 +9,7 @@ flume = "0.12.0"
 glam = { version = "0.33.9", features = ["bytemuck", "serde"] }
 bytemuck = { version = "1.25.2", features = ["derive"] }
 num_enum = "0.7.6"
-image = { version = "0.25.10", features = ["png", "jpeg", "hdr"] }
+image = { version = "0.25.10", features = ["png", "jpeg", "hdr", "dds", "avif"] }
 asset-importer = { version = "0.8.0", features = ["glam", "static-link"]}
 rand = "0.10.3"
 walkdir = "2.5.0"

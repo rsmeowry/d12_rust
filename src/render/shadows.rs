@@ -18,7 +18,7 @@ use windows::Win32::Graphics::Direct3D12::{D3D12_COMPARISON_FUNC_GREATER_EQUAL, 
 
 pub const CASCADE_COUNT: usize = 4;
 pub const CAM_NEAR: f32 = 0.1;
-pub const SHADOW_DISTANCE: f32 = 35.;
+pub const SHADOW_DISTANCE: f32 = 80.;
 pub const SHADOW_EXTEND: f32 = 60.;
 pub const STATIC_MARGIN: f32 = 1.5;
 pub const LOCAL_NEAR: f32 = CAM_NEAR / 2.;

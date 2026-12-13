@@ -29,6 +29,7 @@ use glam::{Mat4, Quat, Vec3};
 use std::f32::consts::PI;
 use windows::Win32::Graphics::Direct3D12::{ID3D12Resource, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE};
 use crate::input::InputDevice;
+use crate::render::deferred::fog::{FogPass, FogProperties};
 use crate::render::deferred::snow_renderer::SnowPass;
 use crate::render::deferred::transparent::TransparentPass;
 
@@ -51,6 +52,8 @@ pub struct SponzaWithLights {
     fsr: Fsr2Pass,
     rt_shadows: Option<RtShadowsPass>,
     rt_gi_bakery: Option<RtGiBakeryPass>,
+
+    fog_pass: FogPass,
 
     snow_pass: SnowPass,
 
@@ -107,7 +110,7 @@ impl Scene for SponzaWithLights {
 
         let mut materials = Vec::new();
         let sponza = load_assimp_scene::<VertexPbr, _>(
-            &renderer, &mut batch, "assets/sponza_old/Sponza.gltf",
+            &renderer, &mut batch, "assets/models/BistroRebuild/BistroRebuild.gltf",
             &mut materials,
             LoadTex::ALBEDO | LoadTex::NORMAL | LoadTex::ROUGHNESS | LoadTex::LIGHTMAP, DrawTopology::TriangleList,
             true, LodCount::NoLods,
@@ -121,7 +124,7 @@ impl Scene for SponzaWithLights {
                 roughness: mat.roughness_factor().unwrap_or(0.5),
             }.to_gpu_material(),
             None,
-            Some("bakes/baked_sponza.bke".into())
+            Some("bakes/baked_amazon.bke".into())
         )?;
         let sphere = unit_sphere(32, 32, |pos, norm, tan, binorm, uv| VertexPbr::new(pos, norm, tan, binorm, uv));
         let sphere = Mesh::new(batch.gd(), &mut batch, &sphere.0, &sphere.1, DrawTopology::TriangleList, AABB { min: Vec3::ZERO, max: Vec3::ONE }, false, renderer.gd.is_rt_supported)?;
@@ -146,12 +149,12 @@ impl Scene for SponzaWithLights {
         let snow_pass = SnowPass::new(renderer)?;
 
         let mut lighting = PbrLightingPass::new(renderer,
-                                                "assets/textures/sky/sponza/garden_sky.hdr",
-                                                "assets/textures/sky/sponza/garden_sky_irradiance.dds",
-                                                "assets/textures/sky/sponza/garden_sky_specular.dds",
+                                                "assets/textures/sky/snowy/snow_field_2_puresky_2k.hdr",
+                                                "assets/textures/sky/snowy/snow_field_2_puresky_2k_irradiance.dds",
+                                                "assets/textures/sky/snowy/snow_field_2_puresky_2k_specular.dds",
                                                 "assets/textures/pbr/ibl_brdf_lut.dds"
         )?;
-        let shadows = ShadowMap::new(renderer, 1024, 2048, 512, 512, SHADOW_DISTANCE, SHADOW_EXTEND)?;
+        let shadows = ShadowMap::new(renderer, 1024, 4096, 512, 512, SHADOW_DISTANCE, SHADOW_EXTEND)?;
         lighting.save_local_shadows(&shadows);
         let taa = TaaPass::new(renderer)?;
         let fsr = Fsr2Pass::new(renderer)?;
@@ -164,6 +167,8 @@ impl Scene for SponzaWithLights {
         let rt_shadows = if renderer.gd.is_rt_supported { Some(RtShadowsPass::new(1, 0.27, renderer)?) } else { None };
         let rt_gi_bakery = if renderer.gd.is_rt_supported { Some(RtGiBakeryPass::new(8192, renderer)?) } else { None };
 
+        let fog_pass = FogPass::new(Some(&shadows), renderer)?;
+
         let (objects, meshes) = sponza.to_objects_and_draws();
         let culler = Culler::new(&objects, &meshes);
 
@@ -171,6 +176,8 @@ impl Scene for SponzaWithLights {
             gbuffer,
             blit,
             empty_pso,
+
+            fog_pass,
 
             sphere,
             sphere_mat_idx,
@@ -234,8 +241,8 @@ impl Scene for SponzaWithLights {
         let _t = time.game_time();
         let _prev_t = time.game_time() - time.delta_time();
         let sphere_obj = ObjectData {
-            prev_model: Mat4::from_translation(Vec3::new(-2., 2., -1.)),
-            model: Mat4::from_translation(Vec3::new(-2., 2., -1.)),
+            prev_model: Mat4::from_translation(Vec3::new(-2., 0.5, -1.)),
+            model: Mat4::from_translation(Vec3::new(-2., 0.5, -1.)),
             // model: Mat4::from_scale_rotation_translation(0.5 * Vec3::ONE, Quat::IDENTITY, Vec3::new(-2., 2. + t.sin(), -1.)),
             // prev_model: Mat4::from_scale_rotation_translation(0.5 * Vec3::ONE, Quat::IDENTITY, Vec3::new(-2., 2. + prev_t.sin(), -1.)),
             material_id: self.sphere_mat_idx,
@@ -264,22 +271,20 @@ impl Scene for SponzaWithLights {
         let objects_va = renderer.upload_objects(&objects)?;
         let materials_va = unsafe { self.materials_buf.GetGPUVirtualAddress() };
 
-        let _t = time.game_time();
+        let t = time.game_time();
         let mut lights = vec![
             GpuLight::directional(Vec3::new(-0.3, -0.7, -0.15), Vec3::new(1., 0.95, 0.9), 12.0),
-            // GpuLight::point(Vec3::new(4. * t.sin(), 2., -1.2), 12., Vec3::new(1., 0.3, 0.2), 12.),
+            GpuLight::point(Vec3::new(4. * t.sin(), 2., -1.2), 12., Vec3::new(1., 0.3, 0.2), 12.),
             // GpuLight::point(Vec3::new(-4. * t.sin(), 1., 1.2), 6., Vec3::new(0.2, 0.5, 1.), 8.),
-            // GpuLight::point(Vec3::new(2., 2. + 2. * t.cos(), 0.), 8., Vec3::new(0.2, 0.9, 0.2), 8.),
-            GpuLight::spot(Vec3::new(4., 5., 0.), Quat::from_rotation_y(PI) * Vec3::Z, 15., 15., 25.,  Vec3::new(1.0, 0.4, 0.2), 100.),
-            GpuLight::spot(Vec3::new(4., 2., 0.), Quat::from_rotation_y(-PI) * Vec3::Z, 15., 15., 25.,  Vec3::new(1.0, 0.4, 0.2), 100.),
+            GpuLight::point(renderer.cam.pos(), 8., Vec3::new(0.7, 0.4, 0.2), 8.),
+            // GpuLight::spot(Vec3::new(4., 5., 0.), Quat::from_rotation_y(PI) * Vec3::Z, 15., 15., 25.,  Vec3::new(1.0, 0.4, 0.2), 100.),
+            // GpuLight::spot(Vec3::new(4., 2., 0.), Quat::from_rotation_y(-PI) * Vec3::Z, 15., 15., 25.,  Vec3::new(1.0, 0.4, 0.2), 100.),
         ];
 
         let gr = &renderer.gr;
 
         let rs = renderer.rs();
         let pipelines = renderer.pipelines();
-
-        let draws_c = draws.clone();
 
         // scene draw pass
         let empty_pass_va = renderer.upload_cbuffer(&0u32)?;
@@ -337,12 +342,17 @@ impl Scene for SponzaWithLights {
             let shadow = self.shadows.add_global_shadows_pass(lambda, renderer, graph, &all_objects, &all_meshes)?;
             self.shadows.add_local_shadows_pass(&mut lights, renderer, all_objects_va, &all_objects, &all_meshes, graph)?;
 
-            let (_lights_va, _light_count) = self.lighting.add_pass(None, lights, renderer, Some(shadow), None, None,self.vpl_settings.ibl_strength, &self.gbuffer, graph, opts)?;
+            let (lights_va, light_count) = self.lighting.add_pass(None, lights, renderer, Some(shadow), None, None,self.vpl_settings.ibl_strength, &self.gbuffer, graph, opts)?;
 
             // debug
             for i in 0..CASCADE_COUNT {
                 self.debug_lines.push(format!("cascade {i}: <= {:.1}m | {} drawn", shadow.splits[i], shadow.drawn[i]))
             }
+
+            self.fog_pass.add_pass(FogProperties {
+                color: Vec3::new(0.3, 0.4, 0.7),
+                ..Default::default()
+            }, renderer, None, lights_va, light_count, &self.gbuffer, graph)?;
         } else if has_rt && self.shadow_mode == ShadowMode::Raytraced {
             self.rt_shadows.as_mut().unwrap().add_pass(&all_objects, &all_meshes, &lights, &self.gbuffer, renderer, graph)?;
             let (_lights_va, _light_count) = self.lighting.add_pass(None, lights, renderer, None, self.rt_shadows.as_ref(), None, self.vpl_settings.ibl_strength, &self.gbuffer, graph, opts)?;

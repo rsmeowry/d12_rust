@@ -120,6 +120,18 @@ float SkyVisibility(Texture2D map, float3 P, float3 N) {
     return sum / 16;
 }
 
+float3 DecodeDiamond(float2 rg) {
+    float a = rg.x + rg.y - 1.003922;
+    float b = rg.x - rg.y;
+    return normalize(float3(a, -b, 1 - abs(a) - abs(b)));
+}
+
+#define COV_SOFT 0.02
+#define THIN_LO 0.6
+#define THIN_HI 2.
+#define NORMAL_STRENGTH 1.5
+#define SNOW_DEPTH 4.
+
 SnowResult frag(float4 pos : SV_Position) {
     SnowResult res;
 
@@ -134,12 +146,34 @@ SnowResult frag(float4 pos : SV_Position) {
     if (!LoadSurface(pos.xy, s)) {
         return res;
     }
-
     float3 p = ProjTop(s.pos.xyz);
-
+    float2 planarTexCoord = s.pos.xz / 6.;
     float skyVis = SkyVisibility(g_Tex2D[topDepth], s.pos.xyz, s.normal);
-    res.color = float4(skyVis.xxx, 1.);
-//    float topY = td * 264.0 - 50.;
+    float slopeMask = smoothstep(0.1, 1., s.normal.y);
+    float sNoise = g_Tex2D[snowNoise].SampleLevel(AnisoWrap, planarTexCoord, 0).x;
+    float det = g_Tex2D[snowDetail].Sample(AnisoWrap, planarTexCoord, 0).x;
+
+    float thickness = SNOW_DEPTH * slopeMask * sNoise * skyVis;
+
+    // thin / soft blending
+    float3 thinAlbedo = g_Tex2D[thinSnowAlbedo].Sample(AnisoWrap, planarTexCoord).xyz;
+    float3 regAlbedo = g_Tex2D[regularSnowAlbedo].Sample(AnisoWrap, planarTexCoord).xyz;
+    float3 regNTex = g_Tex2D[regularSnowNormals].Sample(AnisoWrap, planarTexCoord).xyz;
+    float3 thinNTex = g_Tex2D[thinSnowNormals].Sample(AnisoWrap, planarTexCoord).xyz;
+
+    float coverage = smoothstep(0.0, COV_SOFT + det, thickness);
+    float thickMix = smoothstep(THIN_LO, THIN_HI, thickness);
+
+    float3 snowAlbedo = lerp(thinAlbedo, regAlbedo, thickMix);
+    float3 dn = lerp(DecodeDiamond(thinNTex.rg), DecodeDiamond(regNTex.rg), thickMix);
+    float snowRough = lerp(thinNTex.b, regNTex.b, thickMix);
+
+    float detailMask = smoothstep(0.866, 0.906, s.normal.y);
+    float3 snowN = normalize(s.normal + float3(dn.x, 0, dn.y) * NORMAL_STRENGTH * detailMask);
+
+    res.color = float4(lerp(s.albedo, snowAlbedo, coverage), 1.);
+    res.normal = float4(normalize(lerp(s.normal, snowN, coverage)) * 0.5 + 0.5, originalNormal.w);
+    res.materials = float4(lerp(originalMaterials.x, snowRough, coverage), lerp(originalMaterials.y, 0, coverage), originalMaterials.z, originalMaterials.w);
 
     return res;
 }
