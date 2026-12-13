@@ -6,7 +6,7 @@ use crate::physics::body::{BodyParams, SoftBody};
 use crate::physics::contact::{Plane, Sphere};
 use crate::physics::{PhysParams, PhysicsSystem};
 use crate::render::aa::temporal::TaaPass;
-use crate::render::builtin::VertexPbr;
+use crate::render::builtin::{VertexFfd, VertexPbr};
 use crate::render::deferred::bloom::{BloomPass, BloomProperties};
 use crate::render::deferred::pbr_lighting::PbrLightingPass;
 use crate::render::deferred::post::{Blitter, PostProcessPass, PostProperties};
@@ -113,6 +113,7 @@ impl Scene for JellyScene {
 
         let transparent_pass = TransparentPass::new::<VertexPbr, &str>(renderer, "JellyFFD", "deferred/jelly/JellyFFD.hlsl", "deferred/jelly/JellyFFDPrepass.hlsl")?;
         let blit = Blitter::new(renderer)?;
+        let gpass_ffd_wire = renderer.build_gpass::<VertexFfd>("deferred/jelly/GPassFFD.hlsl", DrawTopology::TriangleList)?.1;
 
         let mut batch = renderer.gd.begin_upload()?;
         let mut materials = Vec::new();
@@ -134,7 +135,7 @@ impl Scene for JellyScene {
             jelly_color_a: Vec3::new(0.9, 0.4, 0.6),
             jelly_color_b: Vec3::new(0.9, 0.6, 0.2),
             spec_color: Vec3::new(0.8, 0.4, 0.1),
-        }, &mut materials, &mut batch, renderer, blit.clone(), transparent_pass)?;
+        }, &mut materials, &mut batch, renderer, gpass_ffd_wire, blit.clone(), transparent_pass)?;
 
         let scene = load_assimp_scene::<VertexPbr, _>(
             &renderer, &mut batch, "assets/models/jelly_scene/jelly_scene.gltf",
@@ -262,6 +263,9 @@ impl Scene for JellyScene {
                 }
                 Ok(())
             });
+
+        self.sb_renderer.add_wireframe_pass(materials_va, &self.physics, renderer, &self.gbuffer, graph)?;
+
         // sky velocity
         self.sky_velocity.add_pass(&self.gbuffer, renderer, graph)?;
 
