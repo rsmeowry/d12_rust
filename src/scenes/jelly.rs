@@ -53,10 +53,18 @@ pub struct JellyScene {
     lighting: PbrLightingPass,
     post: PostProcessPass,
     blit: Blitter,
+
+    sphere_moving: bool,
+    show_lattice: bool,
+    sphere_pos: Vec3,
+    prev_sphere_pos: Vec3,
 }
 
 impl Scene for JellyScene {
     fn ui(&mut self, ui: &mut Ui) -> anyhow::Result<()> {
+        ui.checkbox(&mut self.sphere_moving, "Sphere movement");
+        ui.checkbox(&mut self.show_lattice, "Show lattice");
+
         ui.label("Physics params");
         Probe::new(&mut self.phys_params).show(ui);
         ui.spacing();
@@ -202,6 +210,11 @@ impl Scene for JellyScene {
             materials_buf,
             lighting,
             post,
+
+            show_lattice: false,
+            sphere_moving: true,
+            sphere_pos: Vec3::new(0., 4., 6.),
+            prev_sphere_pos: Vec3::new(0., 4., 6.)
         })
     }
 
@@ -219,9 +232,11 @@ impl Scene for JellyScene {
         meshes.extend_from_slice(&scene_draw);
         meshes.push(&self.sphere_mesh);
 
+        let model = Mat4::from_scale_rotation_translation(Vec3::splat(1.5), Quat::IDENTITY, self.sphere_pos);
+        let prev_model = Mat4::from_scale_rotation_translation(Vec3::splat(1.5), Quat::IDENTITY, self.prev_sphere_pos);
         objects.push(ObjectData {
-            model: Mat4::from_scale_rotation_translation(Vec3::splat(1.5), Quat::IDENTITY, Vec3::new(0., 4., 6. * (time.game_time() * 0.5).sin())),
-            prev_model: Mat4::from_scale_rotation_translation(Vec3::splat(1.5), Quat::IDENTITY, Vec3::new(0., 4., 6. * ((time.game_time() - time.delta_time()) * 0.5).sin())),
+            model,
+            prev_model,
             material_id: 0,
             vb_srv: 0,
             ib_srv: 0,
@@ -264,7 +279,9 @@ impl Scene for JellyScene {
                 Ok(())
             });
 
-        self.sb_renderer.add_wireframe_pass(materials_va, &self.physics, renderer, &self.gbuffer, graph)?;
+        if self.show_lattice {
+            self.sb_renderer.add_wireframe_pass(materials_va, &self.physics, renderer, &self.gbuffer, graph)?;
+        }
 
         // sky velocity
         self.sky_velocity.add_pass(&self.gbuffer, renderer, graph)?;
@@ -311,10 +328,14 @@ impl Scene for JellyScene {
     }
 
     fn update<'a>(&'a mut self, renderer: &'a mut Renderer, time: &Time, input: &InputDevice) -> anyhow::Result<()> {
-        *self.physics.get_collider(1).unwrap() = Box::new(Sphere {
-            point: Vec3::new(0., 4., 6. * (time.game_time() * 0.5).sin()),
-            radius: 1.5,
-        });
+        self.prev_sphere_pos = self.sphere_pos;
+        if self.sphere_moving {
+            self.sphere_pos = Vec3::new(0., 4., 6. * (time.game_time() * 0.5).sin());
+            *self.physics.get_collider(1).unwrap() = Box::new(Sphere {
+                point: self.sphere_pos,
+                radius: 1.5,
+            });
+        }
 
         if self.pending_phys_reset {
             self.pending_phys_reset = false;

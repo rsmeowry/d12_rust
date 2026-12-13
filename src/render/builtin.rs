@@ -41,7 +41,7 @@ vertex_struct!(VertexSmooth {
 vertex_struct!(VertexFfd {
     stu: [f32; 3] as POSITION;
     norm: [f32; 3] as NORMAL;
-    uv: [f32; 2] as TEXCOORD0;
+    uv: [f32; 2] as TEXCOORD;
 });
 
 pub fn aabb_from_vertices3(vertices: &[Vertex3]) -> AABB {

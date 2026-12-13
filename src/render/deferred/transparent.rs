@@ -75,7 +75,7 @@ impl TransparentPass {
 
         for (idx, prepass_tex) in self.peel_layers.iter().enumerate() {
             let pass = rd.upload_cbuffer(&PrepassData {
-                prev_layer: if idx == 0 { 0 } else { rd.gr.get(self.peel_layers[idx])?.srv_ptr() },
+                prev_layer: if idx == 0 { 0 } else { rd.gr.get(self.peel_layers[idx - 1])?.srv_ptr() },
                 has_prev: (idx != 0) as u32,
                 depth_epsilon: 1e-6,
                 _pad: 0,

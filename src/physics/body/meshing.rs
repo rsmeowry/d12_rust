@@ -100,8 +100,8 @@ impl SoftBodyRenderer {
 
         graph
             .add_pass("GPassSBWire")
-            .writes_depth(gbuf.scene_depth, ResLoad::Clear)
-            .writes_gbuffer(&gbuf, ResLoad::Clear)
+            .writes_depth(gbuf.scene_depth, ResLoad::Preserve)
+            .writes_gbuffer(&gbuf, ResLoad::Preserve)
             .exec(move |ctx| {
                 rs.set_objects(ctx.cmd, objects_va);
                 rs.set_materials(ctx.cmd, materials_va);
