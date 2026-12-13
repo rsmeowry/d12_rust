@@ -342,6 +342,9 @@ impl Scene for JellyScene {
             *self.physics.get_body(0).unwrap() = SoftBody::new_cube(self.body_params, Vec3::new(0., 10., 0.));
         }
 
+        let body = self.physics.get_body(0).unwrap();
+        body.set_stiffness(self.body_params.k_struct, self.body_params.k_shear, self.body_params.damping);
+
         self.physics.update(&self.phys_params, time, &renderer.cam, input);
         Ok(())
     }
