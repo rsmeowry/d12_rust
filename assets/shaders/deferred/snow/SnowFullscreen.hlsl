@@ -126,11 +126,30 @@ float3 DecodeDiamond(float2 rg) {
     return normalize(float3(a, -b, 1 - abs(a) - abs(b)));
 }
 
+float3 PosAt(int2 px) {
+    float d = g_Tex2D[worldDepth].Load(int3(px, 0)).r;
+    return WorldPosFromDepth((float2(px) + 0.5) / resolution, d);
+}
+void PosDerivs(int2 px, float3 P, out float3 dPdx, out float3 dPdy) {
+    float3 l = P - PosAt(px + int2(-1, 0));
+    float3 r = PosAt(px + int2(1, 0)) - P;
+    float3 u = P - PosAt(px + int2(0, -1));
+    float3 d = PosAt(px + int2(0, 1)) - P;
+    dPdx = dot(l, l) < dot(r, r) ? l : r;
+    dPdy = dot(u, u) < dot(d, d) ? u : d;
+}
+
 #define COV_SOFT 0.02
 #define THIN_LO 0.6
 #define THIN_HI 2.
 #define NORMAL_STRENGTH 1.5
-#define SNOW_DEPTH 4.
+#define SNOW_DEPTH 3.
+#define LEVELING 0.4
+#define DRIFT_STRENGTH 0.07
+
+float H(float2 uv, float slopeMask) {
+    return SNOW_DEPTH * slopeMask * g_Tex2D[snowNoise].SampleLevel(AnisoWrap, uv, 0).x;
+}
 
 SnowResult frag(float4 pos : SV_Position) {
     SnowResult res;
@@ -146,14 +165,37 @@ SnowResult frag(float4 pos : SV_Position) {
     if (!LoadSurface(pos.xy, s)) {
         return res;
     }
+
+    float slopeMask = smoothstep(0.1, 1., s.normal.y);
+    if(slopeMask <= 0)
+        return res;
+
     float3 p = ProjTop(s.pos.xyz);
     float2 planarTexCoord = s.pos.xz / 6.;
     float skyVis = SkyVisibility(g_Tex2D[topDepth], s.pos.xyz, s.normal);
-    float slopeMask = smoothstep(0.1, 1., s.normal.y);
     float sNoise = g_Tex2D[snowNoise].SampleLevel(AnisoWrap, planarTexCoord, 0).x;
     float det = g_Tex2D[snowDetail].Sample(AnisoWrap, planarTexCoord, 0).x;
 
     float thickness = SNOW_DEPTH * slopeMask * sNoise * skyVis;
+
+    float3 dPdx;
+    float3 dPdy;
+    PosDerivs(int2(pos.xy), s.pos, dPdx, dPdy);
+    float3 Ng = normalize(cross(dPdx, dPdy));
+    if(dot(Ng, s.normal) < 0)
+        Ng = -Ng;
+
+    float level = LEVELING * smoothstep(0.5, 0.9, Ng.y); // slopes
+    float3 Nsmooth = normalize(lerp(Ng, float3(0, 1, 0), level));
+    float bury = smoothstep(THIN_LO, THIN_HI, thickness);
+    float e = 0.15;
+    float eu = e / 6.;
+    float2 gradH = float2(
+        H(planarTexCoord + float2(eu, 0), slopeMask) - H(planarTexCoord - float2(eu, 0), slopeMask),
+        H(planarTexCoord + float2(0, eu), slopeMask) - H(planarTexCoord - float2(0, eu), slopeMask)
+    ) / (2 * e);
+    float3 baseN = normalize(lerp(s.normal, Nsmooth, bury));
+    baseN = normalize(baseN - float3(gradH.x, 0, gradH.y) * DRIFT_STRENGTH);
 
     // thin / soft blending
     float3 thinAlbedo = g_Tex2D[thinSnowAlbedo].Sample(AnisoWrap, planarTexCoord).xyz;
@@ -162,18 +204,17 @@ SnowResult frag(float4 pos : SV_Position) {
     float3 thinNTex = g_Tex2D[thinSnowNormals].Sample(AnisoWrap, planarTexCoord).xyz;
 
     float coverage = smoothstep(0.0, COV_SOFT + det, thickness);
-    float thickMix = smoothstep(THIN_LO, THIN_HI, thickness);
 
-    float3 snowAlbedo = lerp(thinAlbedo, regAlbedo, thickMix);
-    float3 dn = lerp(DecodeDiamond(thinNTex.rg), DecodeDiamond(regNTex.rg), thickMix);
-    float snowRough = lerp(thinNTex.b, regNTex.b, thickMix);
+    float3 snowAlbedo = lerp(thinAlbedo, regAlbedo, bury);
+    float3 dn = lerp(DecodeDiamond(thinNTex.rg), DecodeDiamond(regNTex.rg), bury);
+    float snowRough = lerp(thinNTex.b, regNTex.b, bury);
 
     float detailMask = smoothstep(0.866, 0.906, s.normal.y);
-    float3 snowN = normalize(s.normal + float3(dn.x, 0, dn.y) * NORMAL_STRENGTH * detailMask);
+    float3 snowN = normalize(baseN + float3(dn.x, 0, dn.y) * NORMAL_STRENGTH * detailMask);
 
-    res.color = float4(lerp(s.albedo, snowAlbedo, coverage), 1.);
+    res.color = float4(lerp(s.albedo, snowAlbedo, coverage), originalColor.w);
     res.normal = float4(normalize(lerp(s.normal, snowN, coverage)) * 0.5 + 0.5, originalNormal.w);
-    res.materials = float4(lerp(originalMaterials.x, snowRough, coverage), lerp(originalMaterials.y, 0, coverage), originalMaterials.z, originalMaterials.w);
+    res.materials = float4(lerp(originalMaterials.x, snowRough * 1.5, coverage), lerp(originalMaterials.y, 0., coverage), originalMaterials.z, originalMaterials.w);
 
     return res;
 }
