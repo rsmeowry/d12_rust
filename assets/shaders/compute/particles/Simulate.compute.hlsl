@@ -41,7 +41,6 @@ void CS(uint id : SV_DispatchThreadID) {
     particle.velocity *= exp(-drag * dt); // drag
     particle.pos += particle.velocity * dt; // speed
 
-    // no collision yet
     float3 collisionNormal;
     if(HasDepthCollision(particle.pos, particle.size, collisionNormal)) {
         float velocityNorm = dot(particle.velocity, collisionNormal);

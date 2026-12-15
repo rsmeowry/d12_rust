@@ -32,6 +32,9 @@ use crate::input::InputDevice;
 use crate::render::deferred::fog::{FogPass, FogProperties};
 use crate::render::deferred::snow_renderer::SnowPass;
 use crate::render::deferred::transparent::TransparentPass;
+use crate::render::particles::draw::{ParticleKind, ParticleRendering, ParticleShape};
+use crate::render::particles::simulate::{ParticleSimulation, SimulateParticleProps};
+use crate::render::texture::{MipCount, Texture};
 
 const MAX_PARTICLES: usize = 4096;
 
@@ -56,6 +59,8 @@ pub struct SponzaWithLights {
     fog_pass: FogPass,
 
     snow_pass: SnowPass,
+    particle_render: ParticleRendering,
+    particle_sim: ParticleSimulation,
 
     shadows: ShadowMap,
     culler: Culler,
@@ -138,6 +143,7 @@ impl Scene for SponzaWithLights {
             metallic: 0.7,
             roughness: 0.3
         }.to_gpu_material());
+        let particle_tex = Texture::load(&mut batch, &std::fs::read("assets/textures/particles/snow.png")?, true, MipCount::All, "ParticlesSnow")?;
 
         let materials_buf = renderer.gd.create_default_buffer(&mut batch, bytemuck::cast_slice(&materials), D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE, "Sponza/MaterialBuffer")?;
 
@@ -172,6 +178,12 @@ impl Scene for SponzaWithLights {
         let (objects, meshes) = sponza.to_objects_and_draws();
         let culler = Culler::new(&objects, &meshes);
 
+
+        let particle_render = ParticleRendering::new(renderer, ParticleKind::Opaque, ParticleShape::Billboard {
+            tex: particle_tex,
+        })?;
+        let particle_sim = ParticleSimulation::new(renderer, 1024)?;
+
         Ok(Self {
             gbuffer,
             blit,
@@ -185,6 +197,9 @@ impl Scene for SponzaWithLights {
             fsr,
             sky_velocity,
             jelly_pass,
+
+            particle_render,
+            particle_sim,
 
             shadows,
             rt_shadows,
@@ -307,6 +322,17 @@ impl Scene for SponzaWithLights {
                 }
                 Ok(())
             });
+
+        self.particle_sim.add_pass(SimulateParticleProps {
+            emitter: renderer.cam.pos() + Vec3::Y * 8.,
+            gravity: Vec3::new(-2., -6., 0.),
+            rate: 60.,
+            spread: 15.0,
+            drag: 8.,
+            lifetime: 15.5,
+            velocity_base: -Vec3::ONE * 0.3,
+        }, time.delta_time(), &renderer, &self.gbuffer, graph)?;
+        self.particle_render.add_pass(0.3, renderer, &self.gbuffer, &self.particle_sim, graph)?;
 
         let (mut all_objects, mut all_meshes) = self.sponza.to_objects_and_draws();
         all_objects.push(sphere_obj);

@@ -122,9 +122,9 @@ impl ParticleRendering {
         })
     }
 
-    pub fn add_pass<'a>(&'a self, rd: &'a Renderer, gbuf: &GBuffer, sim: &'a ParticleSimulation, graph: &mut FrameGraph<'a>) -> anyhow::Result<()> {
+    pub fn add_pass<'a>(&'a self, base_size: f32, rd: &'a Renderer, gbuf: &GBuffer, sim: &'a ParticleSimulation, graph: &mut FrameGraph<'a>) -> anyhow::Result<()> {
         let pass_va = match &self.shape {
-            ParticleShape::Billboard { tex } => rd.upload_cbuffer(&ParticleDrawPass { tex: tex.srv_ptr(), _pad: [0; 3] })?,
+            ParticleShape::Billboard { tex } => rd.upload_cbuffer(&ParticleDrawPass { tex: tex.srv_ptr(), base_size, _pad: [0; 2] })?,
             ParticleShape::Mesh { mesh, material, .. } => {
                 let (center, radius) = mesh.bounding_sphere();
                 rd.upload_cbuffer(&MeshParticlePass {
@@ -187,7 +187,8 @@ pub enum ParticleKind {
 #[derive(Debug, Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct ParticleDrawPass {
     pub tex: u32,
-    pub _pad: [u32; 3],
+    pub base_size: f32,
+    pub _pad: [u32; 2],
 }
 
 #[repr(C)]

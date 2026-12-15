@@ -4,7 +4,8 @@
 
 cbuffer ParticlesData : register(b2) {
     uint particleTex;
-    uint3 _pad;
+    float baseSize;
+    uint2 _pad;
 };
 
 SamplerState LinearClamp : register(s1);
@@ -30,7 +31,7 @@ VSOut vert(uint vid : SV_VertexID) {
     Particle p = g_Pool[g_Sort[vid].x];
     VSOut o;
     o.pos = p.pos;
-    o.size = p.size * saturate(p.lifetimeSeconds / p.maxLifetime * 4);
+    o.size = baseSize * p.size * saturate(p.lifetimeSeconds / p.maxLifetime * 4);
     o.color = p.color;
     return o;
 }
@@ -59,11 +60,12 @@ GBufferOut frag(GSOut i) {
     float4 col = g_Tex2D[particleTex].Sample(LinearClamp, i.uv);
 
     clip(col.a - 0.5);
+
     GBufferOut o;
     o.albedo = float4(col.rgb * i.color, 1);
     o.normal = float4(i.forward * 0.5 + 0.5, 0);
     o.material = float4(0.4, 0.0, 1.0, 0);
-    o.emissive = float4(i.color * 0.3, 0);
+    o.emissive = float4(i.color, 0);
     o.velocity = 0;
     return o;
 }
