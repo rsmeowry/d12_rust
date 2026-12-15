@@ -182,7 +182,7 @@ impl Scene for SponzaWithLights {
         let particle_render = ParticleRendering::new(renderer, ParticleKind::Opaque, ParticleShape::Billboard {
             tex: particle_tex,
         })?;
-        let particle_sim = ParticleSimulation::new(renderer, 1024)?;
+        let particle_sim = ParticleSimulation::new(renderer, 2048)?;
 
         Ok(Self {
             gbuffer,
@@ -289,9 +289,9 @@ impl Scene for SponzaWithLights {
         let t = time.game_time();
         let mut lights = vec![
             GpuLight::directional(Vec3::new(-0.3, -0.7, -0.15), Vec3::new(1., 0.95, 0.9), 12.0),
-            GpuLight::point(Vec3::new(4. * t.sin(), 2., -1.2), 12., Vec3::new(1., 0.3, 0.2), 12.),
+            // GpuLight::point(Vec3::new(4. * t.sin(), 2., -1.2), 12., Vec3::new(1., 0.3, 0.2), 12.),
             // GpuLight::point(Vec3::new(-4. * t.sin(), 1., 1.2), 6., Vec3::new(0.2, 0.5, 1.), 8.),
-            GpuLight::point(renderer.cam.pos(), 8., Vec3::new(0.7, 0.4, 0.2), 8.),
+            // GpuLight::point(renderer.cam.pos(), 8., Vec3::new(0.7, 0.4, 0.2), 8.),
             // GpuLight::spot(Vec3::new(4., 5., 0.), Quat::from_rotation_y(PI) * Vec3::Z, 15., 15., 25.,  Vec3::new(1.0, 0.4, 0.2), 100.),
             // GpuLight::spot(Vec3::new(4., 2., 0.), Quat::from_rotation_y(-PI) * Vec3::Z, 15., 15., 25.,  Vec3::new(1.0, 0.4, 0.2), 100.),
         ];
@@ -325,8 +325,8 @@ impl Scene for SponzaWithLights {
 
         self.particle_sim.add_pass(SimulateParticleProps {
             emitter: renderer.cam.pos() + Vec3::Y * 8.,
-            gravity: Vec3::new(-2., -6., 0.),
-            rate: 60.,
+            gravity: Vec3::new(-4., -7., 0.),
+            rate: 120.,
             spread: 15.0,
             drag: 8.,
             lifetime: 15.5,
@@ -376,7 +376,9 @@ impl Scene for SponzaWithLights {
             }
 
             self.fog_pass.add_pass(FogProperties {
-                color: Vec3::new(0.3, 0.4, 0.7),
+                color: Vec3::new(0.3, 0.4, 0.9),
+                density: 0.01,
+                max_distance: 50.,
                 ..Default::default()
             }, renderer, None, lights_va, light_count, &self.gbuffer, graph)?;
         } else if has_rt && self.shadow_mode == ShadowMode::Raytraced {

@@ -102,6 +102,9 @@ void CS(uint3 id : SV_DispatchThreadID) {
             finalColor += SampleMainLight(g2, g_Lights[0], rd, pos);
 
             for(uint lightIdx = 1; lightIdx < lightCount; lightIdx++) {
+                Light light = g_Lights[lightIdx];
+                if(light.type == LIGHT_VPL)
+                    break;
                 finalColor += SampleLight(g2, g_Lights[lightIdx], rd, pos);
             }
         }

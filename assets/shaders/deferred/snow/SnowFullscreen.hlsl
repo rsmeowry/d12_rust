@@ -58,23 +58,6 @@ bool LoadSurface(float2 pixel, out Surface s) {
 
 #define PCF_RADIUS 1
 
-float PCF(Texture2D map, float2 uv, float z) {
-    float w;
-    float h;
-
-    map.GetDimensions(w, h);
-    float2 t = 1.0 / float2(w, h);
-
-    float sum = 0;
-    [unroll]
-    for (int y = -PCF_RADIUS; y <= PCF_RADIUS; y++)
-        [unroll]
-        for (int x = -PCF_RADIUS; x <= PCF_RADIUS; x++)
-            sum += map.SampleCmpLevelZero(ShadowCmp, uv + float2(x, y) * t, z);
-    const float n = 2 * PCF_RADIUS + 1;
-    return sum / (n * n);
-}
-
 struct SnowResult {
     float4 color : SV_Target0;
     float4 normal : SV_Target1;
@@ -111,8 +94,8 @@ float SkyVisibility(Texture2D map, float3 P, float3 N) {
     float w, h; map.GetDimensions(w, h);
     float2 texel = 1.0 / float2(w, h);
     float sum = 0;
-    [unroll] for (int y = -1; y <= 1; y++)
-    [unroll] for (int x = -1; x <= 1; x++) {
+    [unroll] for (int y = -PCF_RADIUS; y <= PCF_RADIUS; y++)
+    [unroll] for (int x = -PCF_RADIUS; x <= PCF_RADIUS; x++) {
         float2 o = float2(x, y) * texel;
         float k = (2 - abs(x)) * (2 - abs(y));
         sum += k * map.SampleCmpLevelZero(ShadowCmp, q.xy + o, q.z + CONST_BIAS + dot(o, dz));
@@ -139,16 +122,44 @@ void PosDerivs(int2 px, float3 P, out float3 dPdx, out float3 dPdy) {
     dPdy = dot(u, u) < dot(d, d) ? u : d;
 }
 
-#define COV_SOFT 0.02
-#define THIN_LO 0.6
-#define THIN_HI 2.
-#define NORMAL_STRENGTH 1.5
-#define SNOW_DEPTH 3.
+#define COV_SOFT 0.04
+#define THIN_LO 0.1
+#define THIN_HI 2
+#define NORMAL_STRENGTH 1
+#define SNOW_DEPTH 3
 #define LEVELING 0.4
 #define DRIFT_STRENGTH 0.07
+#define PARALLAX_MIP 3
+#define PARALLAX_HEIGHT 0.2
 
 float H(float2 uv, float slopeMask) {
     return SNOW_DEPTH * slopeMask * g_Tex2D[snowNoise].SampleLevel(AnisoWrap, uv, 0).x;
+}
+
+float SnowH(float2 xz, float depthAtP) {
+    return depthAtP * g_Tex2D[snowNoise].SampleLevel(AnisoWrap, xz / 6., PARALLAX_MIP).x;
+}
+
+float2 SnowParallax(float3 P, float3 V, float depthAtP) {
+    float3 Vp = float3(V.x, max(V.y, 0.15), V.z);
+    float hMax = depthAtP; // noise <= 1
+    float tMax = hMax / Vp.y;
+    const int N = 12;
+    float dt = tMax / N;
+
+    float prevT = tMax;
+    float prevD = hMax - SnowH(P.xz + Vp.xz * tMax, depthAtP); // >= 0
+    float tHit = 0; // ray reached the ground
+    [loop] for (int i = 1; i <= N; ++i) {
+        float t = tMax - dt * i;
+        float d = t * Vp.y - SnowH(P.xz + Vp.xz * t, depthAtP);
+        if (d <= 0) {
+            tHit = prevT + (t - prevT) * prevD / (prevD - d);
+            break;
+        }
+        prevT = t; prevD = d;
+    }
+    return P.xz + Vp.xz * tHit;
 }
 
 SnowResult frag(float4 pos : SV_Position) {
@@ -169,14 +180,25 @@ SnowResult frag(float4 pos : SV_Position) {
     float slopeMask = smoothstep(0.1, 1., s.normal.y);
     if(slopeMask <= 0)
         return res;
-
-    float3 p = ProjTop(s.pos.xyz);
-    float2 planarTexCoord = s.pos.xz / 6.;
     float skyVis = SkyVisibility(g_Tex2D[topDepth], s.pos.xyz, s.normal);
-    float sNoise = g_Tex2D[snowNoise].SampleLevel(AnisoWrap, planarTexCoord, 0).x;
-    float det = g_Tex2D[snowDetail].Sample(AnisoWrap, planarTexCoord, 0).x;
+    if(skyVis <= 0)
+        return res;
 
-    float thickness = SNOW_DEPTH * slopeMask * sNoise * skyVis;
+    float2 uvP = s.pos.xz / 6.;
+    float noiseP = g_Tex2D[snowNoise].SampleLevel(AnisoWrap, uvP, 0).x;
+    float thicknessP = SNOW_DEPTH * slopeMask * noiseP * skyVis ;
+    if (thicknessP <= 0)
+        return res;
+
+    float3 V = normalize(cameraPos.xyz - s.pos);
+    float depthAtP = PARALLAX_HEIGHT * thicknessP / (SNOW_DEPTH * noiseP + 1e-4);
+    float2 Q = SnowParallax(s.pos, V, depthAtP);
+    float fade = smoothstep(0.2, 0.5, V.y) * smoothstep(0.7, 0.9, s.normal.y); // for bad angles (too grazing or too steep)
+    Q = lerp(s.pos.xz, Q, fade);
+
+    float2 uvQ = Q / 6.;
+    float noiseQ = g_Tex2D[snowNoise].SampleLevel(AnisoWrap, uvQ, 0).x;
+    float thickness = SNOW_DEPTH * slopeMask * noiseQ * skyVis;
 
     float3 dPdx;
     float3 dPdy;
@@ -185,25 +207,31 @@ SnowResult frag(float4 pos : SV_Position) {
     if(dot(Ng, s.normal) < 0)
         Ng = -Ng;
 
+    float2 dUVdx = dPdx.xz / 6.;
+    float2 dUVdy = dPdy.xz / 6.;
+
+    float det = g_Tex2D[snowDetail].SampleGrad(AnisoWrap, uvQ, dUVdx, dUVdy).x;
+
+    float coverage = smoothstep(0.0, COV_SOFT + 0.8 * det, thickness);
+    float thickMix = smoothstep(THIN_LO, THIN_HI, thickness);
+
     float level = LEVELING * smoothstep(0.5, 0.9, Ng.y); // slopes
     float3 Nsmooth = normalize(lerp(Ng, float3(0, 1, 0), level));
     float bury = smoothstep(THIN_LO, THIN_HI, thickness);
     float e = 0.15;
     float eu = e / 6.;
     float2 gradH = float2(
-        H(planarTexCoord + float2(eu, 0), slopeMask) - H(planarTexCoord - float2(eu, 0), slopeMask),
-        H(planarTexCoord + float2(0, eu), slopeMask) - H(planarTexCoord - float2(0, eu), slopeMask)
+        H(uvQ + float2(eu, 0), slopeMask) - H(uvQ - float2(eu, 0), slopeMask),
+        H(uvQ + float2(0, eu), slopeMask) - H(uvQ - float2(0, eu), slopeMask)
     ) / (2 * e);
     float3 baseN = normalize(lerp(s.normal, Nsmooth, bury));
     baseN = normalize(baseN - float3(gradH.x, 0, gradH.y) * DRIFT_STRENGTH);
 
     // thin / soft blending
-    float3 thinAlbedo = g_Tex2D[thinSnowAlbedo].Sample(AnisoWrap, planarTexCoord).xyz;
-    float3 regAlbedo = g_Tex2D[regularSnowAlbedo].Sample(AnisoWrap, planarTexCoord).xyz;
-    float3 regNTex = g_Tex2D[regularSnowNormals].Sample(AnisoWrap, planarTexCoord).xyz;
-    float3 thinNTex = g_Tex2D[thinSnowNormals].Sample(AnisoWrap, planarTexCoord).xyz;
-
-    float coverage = smoothstep(0.0, COV_SOFT + det, thickness);
+    float3 thinAlbedo = g_Tex2D[thinSnowAlbedo].SampleGrad(AnisoWrap, uvQ, dUVdx, dUVdy).xyz * 0.6;
+    float3 regAlbedo = g_Tex2D[regularSnowAlbedo].SampleGrad(AnisoWrap, uvQ, dUVdx, dUVdy).xyz;
+    float3 regNTex = g_Tex2D[regularSnowNormals].SampleGrad(AnisoWrap, uvQ, dUVdx, dUVdy).xyz;
+    float3 thinNTex = g_Tex2D[thinSnowNormals].SampleGrad(AnisoWrap, uvQ, dUVdx, dUVdy).xyz;
 
     float3 snowAlbedo = lerp(thinAlbedo, regAlbedo, bury);
     float3 dn = lerp(DecodeDiamond(thinNTex.rg), DecodeDiamond(regNTex.rg), bury);
